@@ -2,7 +2,7 @@ Reisyworks システムドキュメントについて
 
 Reisyworks システムドキュメントは、ReisyworksDB、ReisyworksMGR、ReisyworksAPI等のReisyworksシステム全般のドキュメントを扱っています。
 
-本ドキュメントは実務で利用することを想定して設計・開発された賃貸不動産業務システム「Reisyworks」の仕様および構成をまとめたものです。
+本ドキュメントは実務で利用することを想定して設計・開発された売買不動産業務システム「Reisyworks」の仕様および構成をまとめたものです。
 
 動作の確認ができるDockerのテスト環境も用意しています。
 https://github.com/y-yamamoto-yworks/Reisyworks-Docker
