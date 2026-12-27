@@ -1,0 +1,659 @@
+【Reisyworks セットアップ】
+
+対象OS: Ubuntu Server 24.04 LTS
+
+
+
+1.初期セットアップ
+
+0)準備
+# sudo su -       ←rootユーザに変更
+# apt update
+# apt upgrade → メッセージが出た場合はデフォルトでOKする。
+# apt install language-pack-ja
+# apt install fonts-ipa*
+
+# locale -a       ja_JP.UTF-8があるかないか確認
+↓ja_JP.UTF-8が無い場合は下記を実行
+# localedef -i ja_JP -c -f UTF-8 -A /usr/share/locale/locale.alias ja_JP.UTF-8
+
+# timedatectl set-timezone Asia/Tokyo
+
+# exit
+
+
+1)Nginxのインストール
+# sudo su -      ←rootユーザに変更
+# apt install nginx
+# systemctl enable nginx.service    ←自動起動
+
+# vi /etc/nginx/nginx.conf
+------
+client_max_body_size 50M;        （Basic Settingsに追加）
+------
+
+# service nginx restart
+# exit
+
+
+2)Python3のインストール（python3.12）
+# sudo su -      ←rootユーザに変更
+# apt install python3.12
+# apt install python3-pip python3.12-dev python3.12-venv
+# apt install gettext
+# apt install libpq-dev
+# exit
+
+
+3)PostgreSQLのインストールとデータベース作成
+# sudo su -      ←rootユーザに変更
+# apt install postgresql-16
+# passwd postgres    ←PostgreSQL用ユーザのパスワード設定、パスワードは任意
+# exit
+
+# sudo su postgres     ←postgresユーザに変更
+# createdb prop_db --encoding=UTF-8 --locale=ja_JP.UTF-8 --template=template0
+# psql prop_db
+-----
+prop_db=# alter role postgres with password '任意のパスワード';
+prop_db=# create role yworks with login;
+prop_db=# alter role yworks superuser;
+prop_db=# alter role yworks with password '任意のパスワード';
+prop_db=# alter database prop_db owner to yworks;
+prop_db=# set time zone 'Asia/Tokyo';
+
+prop_db=# \q
+-----
+# exit
+
+# sudo su -      ←rootユーザに変更
+# vi /etc/postgresql/16/main/postgresql.conf
+-----
+listen_addresses = '*'         （変更）
+autovacuum = on        （コメントを外す）
+  ※ 以下、autovacuum関連の設定のコメントを外す。
+timezone = 'Asia/Tokyo'         （変更）
+-----
+
+# vi /etc/postgresql/16/main/pg_hba.conf
+-----
+# IPv4 local connections:
+host    all    all  127.0.0.1/32    password        （変更）
+host    all    all  192.168.1.0/24    password        ←DBサーバを別で運用する場合の例
+-----
+
+# service postgresql restart
+
+# ufw allow 5432/tcp     ←DBサーバを別で運用する場合のみ
+# ufw reload        ←DBサーバを別で運用する場合のみ
+
+# exit
+
+
+4)システム構築用ユーザの作成
+# sudo su -      ←rootユーザに変更
+# adduser web     ←ファイルアップロード用、パスワードは任意
+# chmod 755 /home/web        ←ホームディレクトリのパーミッションの変更
+# exit
+
+# sudo su web        ←webユーザに変更
+# cd ~
+# mkdir reisyworks_data         ←システムデータ用ディレクトリ作成
+# mkdir reisyworks_data/media        ←画像等メディア用のディレクトリ作成
+# exit
+
+※ SCPツールで接続する場合は、webユーザでSCP接続を確認する。
+
+
+5)FTPサーバのインストール ※SCPツールで接続する場合は不要
+# sudo su -      ←rootユーザに変更
+# apt install vsftpd
+# systemctl enable vsftpd.service   ←自動起動
+
+# vi /etc/vsftpd.conf
+-----
+listen=YES        （変更）
+#listen_ipv6=YES        （コメントアウトする）
+write_enable=YES     （コメントを外す）
+local_umask=022        （コメントを外す）
+ascii_upload_enable=YES        （コメントを外す）
+ascii_download_enable=YES        （コメントを外す）
+chroot_local_user=YES        （コメントを外す）
+ls_recurse_enable=YES        （コメントを外す）
+seccomp_sandbox=NO        （追加）
+allow_writeable_chroot=YES        （追加）
+pasv_enable=YES        （追加）
+pasv_min_port=任意のポート番号1        （追加）
+pasv_max_port=任意のポート番号2        （追加）
+-----
+
+# service vsftpd restart
+# exit
+
+※ pasvモードで使用するポートについてファイアウォールの許可設定も確認する。
+※ web ユーザでFTP接続を確認する。
+
+
+
+2.Reisyworks用WEBサーバ（NginX）のセットアップ
+0) システム構築用ユーザに変更
+# sudo su web     ←webユーザに変更
+
+
+1)プロジェクト設定準備
+# cd ~
+# mkdir html
+# cd html
+# mkdir property_model
+# mkdir property_model/static
+# mkdir property_mgr
+# mkdir property_mgr/static
+# mkdir property_api
+# mkdir property_api/static
+
+
+2)property_model(ReisyworksDB)のバックエンドサーバ設定
+# cd ~/html/property_model
+# python3 -m venv venv
+# source venv/bin/activate        ←venv環境に移行
+
+(venv) pip3 install django==5.2.12
+(venv) pip3 install djangorestframework==3.17.1
+(venv) pip3 install django-filter==25.2
+(venv) pip3 install wheel==0.46.3
+(venv) pip3 install psycopg2==2.9.11
+(venv) pip3 install psycopg2-binary==2.9.11
+(venv) pip3 install python-dateutil==2.8.2
+(venv) pip3 install gunicorn==25.3.0
+(venv) pip3 install pycryptodome==3.23.0
+
+(venv) cd ~/html
+(venv) django-admin startproject property_model ./property_model
+(venv) cd property_model
+
+(venv) vi property_model/settings.py
+-----
+ALLOWED_HOSTS = ['*']        （変更）
+-----
+
+(venv) which gunicorn     (gunicornのパスを確認)
+
+(venv) python manage.py runserver 0.0.0.0:8080
+↑ブラウザで表示確認、Ctrl+Cでプロセス停止
+
+(venv) gunicorn property_model.wsgi --bind=0.0.0.0:8080
+↑ブラウザで表示確認、Ctrl+Cでプロセス停止
+
+(venv) deactivate        ←venv環境終了
+
+
+3)property_mgr(ReisyworksMGR)のバックエンドサーバ設定
+# cd ~/html/property_mgr
+# python3 -m venv venv
+# source venv/bin/activate        ←venv環境に移行
+
+(venv) pip3 install django==5.2.12
+(venv) pip3 install djangorestframework==3.17.1
+(venv) pip3 install django-bootstrap5==26.2
+(venv) pip3 install django-filter==25.2
+(venv) pip3 install django-cors-headers==4.9.0
+(venv) pip3 install pillow==12.2.0
+(venv) pip3 install wheel==0.46.3
+(venv) pip3 install psycopg2==2.9.11
+(venv) pip3 install psycopg2-binary==2.9.11
+(venv) pip3 install python-dateutil==2.8.2
+(venv) pip3 install gunicorn==25.3.0
+(venv) pip3 install pycryptodome==3.23.0
+(venv) pip3 install qrcode==8.2
+
+(venv) cd ~/html
+(venv) django-admin startproject property_mgr ./property_mgr
+(venv) cd property_mgr
+
+(venv) vi property_mgr/settings.py
+-----
+ALLOWED_HOSTS = ['*']        （変更）
+-----
+
+(venv) which gunicorn     (gunicornのパスを確認)
+
+(venv) python manage.py runserver 0.0.0.0:8080
+↑ブラウザで表示確認、Ctrl+Cでプロセス停止
+
+(venv) gunicorn property_mgr.wsgi --bind=0.0.0.0:8080
+↑ブラウザで表示確認、Ctrl+Cでプロセス停止
+
+(venv) deactivate        ←venv環境終了
+
+
+4)property_api(ReisyworksAPI)のバックエンドサーバ設定
+# cd ~/html/property_api
+# python3 -m venv venv
+# source venv/bin/activate        ←venv環境に移行
+
+(venv) pip3 install django==5.2.12
+(venv) pip3 install djangorestframework==3.17.1
+(venv) pip3 install django-filter==25.2
+(venv) pip3 install django-cors-headers==4.9.0
+(venv) pip3 install pillow==12.2.0
+(venv) pip3 install wheel==0.46.3
+(venv) pip3 install psycopg2==2.9.11
+(venv) pip3 install psycopg2-binary==2.9.11
+(venv) pip3 install python-dateutil==2.8.2
+(venv) pip3 install gunicorn==25.3.0
+(venv) pip3 install pycryptodome==3.23.0
+(venv) pip3 install qrcode==8.2
+
+(venv) cd ~/html
+(venv) django-admin startproject property_api ./property_api
+(venv) cd property_api
+
+(venv) vi property_api/settings.py
+-----
+ALLOWED_HOSTS = ['*']        （変更）
+-----
+
+(venv) which gunicorn     (gunicornのパスを確認)
+
+(venv) python manage.py runserver 0.0.0.0:8080
+↑ブラウザで表示確認、Ctrl+Cでプロセス停止
+
+(venv) gunicorn property_api.wsgi --bind=0.0.0.0:8080
+↑ブラウザで表示確認、Ctrl+Cでプロセス停止
+
+(venv) deactivate        ←venv環境終了
+
+
+5)システム構築用ユーザの終了
+# exit
+
+
+6) Nginx の設定
+# sudo su -      ←rootユーザに変更
+
+# cd /etc/systemd/system/
+# vi gunicorn_property_model.socket
+-----
+[Unit]
+Description=gunicorn socket property model
+
+[Socket]
+ListenStream=/run/gunicorn_property_model/socket
+
+[Install]
+WantedBy=sockets.target
+-----
+
+# cp gunicorn_property_model.socket gunicorn_property_mgr.socket        ←コピーして修正
+# cp gunicorn_property_model.socket gunicorn_property_api.socket       ←コピーして修正
+
+# vi gunicorn_property_mgr.socket        ←異なる箇所だけ修正
+-----
+[Unit]
+Description=gunicorn socket property manager        （変更）
+
+[Socket]
+ListenStream=/run/gunicorn_property_mgr/socket       （変更）
+
+[Install]
+WantedBy=sockets.target
+-----
+
+# vi gunicorn_property_api.socket       ←異なる箇所だけ修正
+-----
+[Unit]
+Description=gunicorn socket property api      （変更）
+
+[Socket]
+ListenStream=/run/gunicorn_property_api/socket       （変更）
+
+[Install]
+WantedBy=sockets.target
+-----
+
+#vi gunicorn_property_model.service
+-----
+[Unit]
+Description=gunicorn daemon property model
+Requires=gunicorn_property_model.socket
+After=network.target
+
+[Service]
+PIDFile=/run/gunicorn_property_model/pid
+User=web
+Group=web
+RuntimeDirectory=gunicorn_property_model
+WorkingDirectory=/home/web/html/property_model
+ExecStart=/home/web/html/property_model/venv/bin/gunicorn -w 3 -b 0.0.0.0:8080 property_model.wsgi
+ExecReload=/bin/kill -s HUP $MAINPID
+ExecStop=/bin/kill -s TERM $MAINPID
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+-----
+
+# cp gunicorn_property_model.service gunicorn_property_mgr.service        ←コピーして修正
+# cp gunicorn_property_model.service gunicorn_property_api.service       ←コピーして修正
+
+# vi gunicorn_property_mgr.service        ←異なる箇所だけ修正
+-----
+[Unit]
+Description=gunicorn daemon property manager       （変更）
+Requires=gunicorn_property_mgr.socket       （変更）
+After=network.target
+
+[Service]
+PIDFile=/run/gunicorn_property_mgr/pid       （変更）
+User=web
+Group=web
+RuntimeDirectory=gunicorn_property_mgr       （変更）
+WorkingDirectory=/home/web/html/property_mgr      （変更）
+ExecStart=/home/web/html/property_mgr/venv/bin/gunicorn -w 3 -b 0.0.0.0:8081 property_mgr.wsgi       （変更）
+ExecReload=/bin/kill -s HUP $MAINPID
+ExecStop=/bin/kill -s TERM $MAINPID
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+-----
+
+# vi gunicorn_property_api.service        ←異なる箇所だけ修正
+-----
+[Unit]
+Description=gunicorn daemon property api       （変更）
+Requires=gunicorn_property_api.socket       （変更）
+After=network.target
+
+[Service]
+PIDFile=/run/gunicorn_property_api/pid       （変更）
+User=web
+Group=web
+RuntimeDirectory=gunicorn_property_api       （変更）
+WorkingDirectory=/home/web/html/property_api      （変更）
+ExecStart=/home/web/html/property_api/venv/bin/gunicorn -w 3 -b 0.0.0.0:8082 property_api.wsgi       （変更）
+ExecReload=/bin/kill -s HUP $MAINPID
+ExecStop=/bin/kill -s TERM $MAINPID
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+-----
+
+# cd /etc/nginx/conf.d
+# vi property_model.conf
+-----
+server {
+    listen  80; 
+    server_name     reisyworks-db.hogehoge.net;        ←データベース用のURLまたはIPアドレス
+    
+    location /static {
+        alias /home/web/html/property_model/static;
+    }
+    
+    location /static/admin {
+        alias /home/web/html/property_model/venv/lib/python3.12/site-packages/django/contrib/admin/static/admin;
+    }
+    
+    location /robots.txt {
+        alias /home/web/html/property_model/robots.txt;
+    }
+    
+    location / {
+        proxy_pass http://unix:/run/gunicorn_property_model/socket;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+-----
+
+# cp property_model.conf property_mgr.conf        ←コピーして修正
+# cp property_model.conf property_api.conf        ←コピーして修正
+
+# vi property_mgr.conf
+-----
+server {
+    listen  80; 
+    server_name     reisyworks-mgr.hogehoge.net;        ←データ管理用のURLまたはIPアドレス
+    
+    location /static {
+        alias /home/web/html/property_mgr/static;         （変更）
+    }
+    
+    location /static/admin{・・・}         （削除）
+    
+    location /robots.txt {
+        alias /home/web/html/property_mgr/robots.txt;         （変更）
+    }
+    
+    location / {
+        proxy_pass http://unix:/run/gunicorn_property_mgr/socket;         （変更）
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+-----
+
+# vi property_api.conf
+-----
+server {
+    listen  80;
+    server_name     reisyworks-api.hogehoge.net;        ←API用のURLまたはIPアドレス
+    
+    location /static {
+        alias /home/web/html/property_api/static;         （変更）
+    }
+    
+    location /static/rest_framework {         （変更）
+        alias /home/web/html/property_api/venv/lib/python3.12/site-packages/rest_framework/static/rest_framework;         （変更）
+    }
+    
+    location /robots.txt {
+        alias /home/web/html/property_api/robots.txt;         （変更）
+    }
+    
+    location / {
+        proxy_pass http://unix:/run/gunicorn_property_api/socket;         （変更）
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+-----
+
+# systemctl daemon-reload
+# systemctl enable gunicorn_property_model.service
+# systemctl enable gunicorn_property_mgr.service
+# systemctl enable gunicorn_property_api.service
+
+# nginx -t        Nginx設定のテスト
+
+# service gunicorn_property_model stop
+# service gunicorn_property_model start
+# service gunicorn_property_mgr stop
+# service gunicorn_property_mgr start
+# service gunicorn_property_api stop
+# service gunicorn_property_api start
+# service nginx restart
+
+※ gunicorn系のserviceコマンドはrestartでうまく動かない場合があります。
+
+→ブラウザで表示を確認
+
+
+********** 参考 **********
+gunicorn
+        -w 3   ←ワーカープロセス（2〜4で設定）
+        -b 0.0.0.0:8000    ←ポート番号8000でバインド、各プロジェクトでポートを分ける。
+
+
+********** 参考 **********
+Nginxがうまく動かない時の調査用コマンド    
+        cat /var/log/nginx/error.log
+        systemctl status gunicorn
+        file /run/gunicorn/socket
+
+
+# exit
+
+
+3.ReisyworksDB（売買物件データベース構築プロジェクト）のデプロイ
+
+1) web ユーザでサーバにSCPもしくはFTP接続する。
+2) web ユーザのホームディレクトリの/html/property_model/ を開く
+3) db.sqlite3 ファイルがあれば削除する。
+4) property_model プロジェクトの下記をコピーする。
+  ※ property_model ディレクトリのsettings.pyのSECRET_KEYはファイルコピーの前に保管しておく。
+  ・prop_db ディレクトリの全て
+  ・property_model ディレクトリのsettings.pyとurls.py
+  ・static ディレクトリの全て
+5) property_model プロジェクトのproperty_model ディレクトリのsettings.pyを修正する。
+  ・SECRET_KEY='保管しておいたSECRET_KEY'
+  ・DEBUG=False
+  ・データベースの設定
+        HOSTは127.0.0.1（もしくはDBサーバのIPアドレス）
+        PASSWORDは設定済みのyworksのパスワード
+  ・CSRFの設定
+        CSRF_TRUSTED_ORIGINSに適切なURLを指定
+6) web ユーザのホームディレクトリにinitial-dataディレクトリを全てコピーする。
+7) サーバにSSH接続する。
+8) prop_dbを構築する。
+    # sudo su web        ←webユーザに変更
+    # cd ~/html/property_model
+    # source venv/bin/activate
+    (venv) python manage.py migrate
+    (venv) python manage.py createsuperuser
+       ユーザ名: root
+       メールアドレス: 任意のメールアドレス
+       Password: 任意のパスワード
+    (venv) deactivate
+    # psql -h 127.0.0.1 -U yworks -d prop_db
+    prop_db=# \cd /home/web/initial-data/sql/import
+    prop_db=# \i import_enum_data.sql
+    prop_db=# \i import_id_zero_data.sql
+    ※ 京都市商圏用の場合は、import_kyoto_data.sql も実行する。
+    prop_db=# \q
+    # exit
+9) プロジェクトを再起動する。
+   # sudo su -        ←rootユーザに変更
+   # service gunicorn_property_model stop
+       ※警告が出た場合は systemctl stop gunicorn_property_model.socket
+   # service gunicorn_property_model start
+   # service nginx restart
+10) SSH接続をexitする。
+11) ブラウザで管理サイトを表示する。
+     例: http://reisyworks-db.hogehoge.net/admin
+       ※エラーが出る場合はサーバを再起動
+12) rootユーザでログインし、ユーザーのテーブルに会社の管理者ユーザを登録する。
+     例：
+     ユーザ名: Administrator
+     パスワード: 任意のパスワード
+     → 保存して編集を続ける。
+      姓: 任意の会社名
+      名: システム管理者
+      メールアドレス: 任意のメールアドレス
+      パーミッション： 有効・is_company・is_company_admin にチェック
+      → 保存
+13) その他、管理サイト用のユーザ等が必要な場合は登録する。
+14) 管理サイトを利用して、各種マスタのレコードを登録する。
+
+
+
+4.ReisyworksMGR（売買物件情報管理プロジェクト）のデプロイ
+
+1) web ユーザでサーバにSCPもしくはFTP接続する。
+2) web ユーザのホームディレクトリの/html/property_mgr/ を開く
+3) db.sqlite3 ファイルがあれば削除する。
+4) property_mgr プロジェクトの下記をコピーする。
+  ※ property_mgr ディレクトリのsettings.pyのSECRET_KEYはファイルコピーの前に保管しておく。
+  ※ 本稼働用のサーバの場合、各ディレクトリにtestsディレクトリがあれば削除する。
+  ・property_mgrディレクトリのsettings.pyとurls.py
+  ・api ディレクトリの全て
+  ・company ディレクトリの全て
+  ・enums ディレクトリの全て
+  ・libディレクトリの全て
+  ・masters ディレクトリの全て
+  ・menu ディレクトリの全て
+  ・property ディレクトリの全て
+  ・search ディレクトリの全て
+  ・search_map ディレクトリの全て
+  ・users ディレクトリの全て
+  ・viewer ディレクトリの全て
+  ・static ディレクトリの全て
+  ・templates ディレクトリの全て
+5) property_mgr プロジェクトのproperty_mgr ディレクトリのsettings.pyを修正する。
+  ・SECRET_KEY='保管しておいたSECRET_KEY'
+  ・DEBUG=False
+  ・データベースの設定
+        HOSTは127.0.0.1（もしくはDBサーバのIPアドレス）
+        PASSWORDは設定済みのyworksのパスワード
+  ・CSRFの設定
+        CSRF_TRUSTED_ORIGINSに適切なURLを指定
+  ・CORSの設定
+        CORS_ALLOWED_ORIGINSに適切なURLを指定
+6) media ディレクトリのシンボリックリンクを作成する。
+   # sudo su web        ←webユーザに変更
+   # cd ~/html/property_mgr
+   # ln -s /home/web/reisyworks_data/media media
+   # exit
+7) プロジェクトを再起動する。
+   # sudo su -        ←rootユーザに変更
+   # service gunicorn_property_mgr stop
+       ※警告が出た場合は systemctl stop gunicorn_property_mgr.socket
+   # service gunicorn_property_mgr start
+   # service nginx restart
+8) SSH接続をexitする。
+9) ブラウザで管理サイトを表示する。
+     例: http://reisyworks-mgr.hogehoge.net/
+       ※エラーが出る場合はサーバを再起動
+10) 会社の管理者ユーザ（Administrator）でログインし、会社情報の登録を行う。
+11) 「システム管理」の「システムユーザ」を実行し、管理部署の実務者ユーザを作成する。
+12) その他、マスタ登録等を必要に応じて行う。
+
+
+
+5.ReisyworksAPI（売買物件情報WEB公開APIプロジェクト）のデプロイ
+
+1) web ユーザでサーバにSCPもしくはFTP接続する。
+2) web ユーザのホームディレクトリの/html/property_api/ を開く
+3) db.sqlite3 ファイルがあれば削除する。
+4) property_api プロジェクトの下記をコピーする。
+  ※ property_api ディレクトリのsettings.pyのSECRET_KEYはファイルコピーの前に保管しておく。
+  ※ 本稼働用のサーバの場合、各ディレクトリにtestsディレクトリがあれば削除する。
+  ・property_api ディレクトリのsettings.pyとurls.py
+  ・common ディレクトリの全て
+  ・company ディレクトリの全て
+  ・libディレクトリの全て
+  ・master ディレクトリの全て
+  ・prop_db ディレクトリの全て
+  ・property ディレクトリの全て
+  ・search ディレクトリの全て
+  ・templates ディレクトリの全て
+5) property_api プロジェクトのproperty_api ディレクトリのsettings.pyを修正する。
+  ・SECRET_KEY='保管しておいたSECRET_KEY'
+  ・DEBUG=False
+  ・データベースの設定
+        HOSTは127.0.0.1（もしくはDBサーバのIPアドレス）
+        PASSWORDは設定済みのyworksのパスワード
+  ・CSRFの設定
+        CSRF_TRUSTED_ORIGINSに適切なURLを指定
+  ・CORSの設定
+        CORS_ALLOWED_ORIGINSに適切なURLを指定
+  ・アプリケーションの設定
+        BASE_URLに適切なURLを指定
+6) media ディレクトリのシンボリックリンクを作成する。
+   # sudo su web
+   # cd ~/html/property_api
+   # ln -s /home/web/reisyworks_data/media media
+   # exit
+7) プロジェクトを再起動する。
+   # sudo su -
+   # service gunicorn_property_api stop
+       ※警告が出た場合は systemctl stop gunicorn_property_api.socket
+   # service gunicorn_property_api start
+   # service nginx restart
+8) SSH接続をexitする。
+9) ブラウザで管理サイトを表示する。
+     例: http://reisyworks-api.hogehoge.net/
+       ※エラーが出る場合はサーバを再起動
+10) 自社のAPIキーを使用し、APIのURLを直接入力して表示を確認する。
+

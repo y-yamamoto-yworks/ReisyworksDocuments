@@ -1,0 +1,15 @@
+※先にReisyworksセットアップを完了させておくこと。
+
+【Reisyworksユニットテスト用データの準備】←各プロジェクトのユニットテストを実行する場合は、下記のような手順でユニットテスト用データを用意する。
+
+1) テストデータのtest-dataディレクトリをディレクトリごと、 webユーザのホームディレクトリにコピーする。
+2) test-data/media/testディレクトリのmediaディレクトリにある、privateディレクトリとpublicディレクトリ、test_dataディレクトリをディレクトリごと、/home/web/reisyworks_data/media/にコピーする。
+3) psqlでprop_dbに接続する。
+    # psql -h 127.0.0.1 -U yworks -d prop_db
+4) psqlで下記のコマンドを実行する。
+    prop_db=# \cd /home/web/test-data/sql/import
+    prop_db=# \i prepare_test_data.sql
+    prop_db=# \q
+
+※ユニットテスト用データにデータの追加、削除、変更およびMediaファイルの削除や移動、ファイル名を変更を行った場合、ユニットテストに通らないものが出てきますので、ユニットテストを実施する際は都度、2)と3)と4)を実施する必要があります。
+
