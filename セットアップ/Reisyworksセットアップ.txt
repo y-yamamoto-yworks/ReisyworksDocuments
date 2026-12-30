@@ -387,12 +387,12 @@ server {
     listen  80; 
     server_name     reisyworks-db.hogehoge.net;        ←データベース用のURLまたはIPアドレス
     
-    location /static {
-        alias /home/web/html/property_model/static;
+    location /static/ {
+        alias /home/web/html/property_model/static/;
     }
     
-    location /static/admin {
-        alias /home/web/html/property_model/venv/lib/python3.12/site-packages/django/contrib/admin/static/admin;
+    location /static/admin/ {
+        alias /home/web/html/property_model/venv/lib/python3.12/site-packages/django/contrib/admin/static/admin/;
     }
     
     location /robots.txt {
@@ -416,8 +416,8 @@ server {
     listen  80; 
     server_name     reisyworks-mgr.hogehoge.net;        ←データ管理用のURLまたはIPアドレス
     
-    location /static {
-        alias /home/web/html/property_mgr/static;         （変更）
+    location /static/ {
+        alias /home/web/html/property_mgr/static/;         （変更）
     }
     
     location /static/admin{・・・}         （削除）
@@ -440,12 +440,12 @@ server {
     listen  80;
     server_name     reisyworks-api.hogehoge.net;        ←API用のURLまたはIPアドレス
     
-    location /static {
-        alias /home/web/html/property_api/static;         （変更）
+    location /static/ {
+        alias /home/web/html/property_api/static/;         （変更）
     }
     
-    location /static/rest_framework {         （変更）
-        alias /home/web/html/property_api/venv/lib/python3.12/site-packages/rest_framework/static/rest_framework;         （変更）
+    location /static/rest_framework/ {         （変更）
+        alias /home/web/html/property_api/venv/lib/python3.12/site-packages/rest_framework/static/rest_framework/;         （変更）
     }
     
     location /robots.txt {
